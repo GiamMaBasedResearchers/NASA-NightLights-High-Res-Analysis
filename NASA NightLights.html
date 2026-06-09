@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NASA NightLights Analysis Tool</title>
+    <style>
+        :root { 
+            --nasa-blue: #4b9cd3; 
+            --nasa-red: #fc3d21;
+            --nasa-dark: #0b0d17;
+            --glass: rgba(11, 13, 23, 0.95);
+            --border: rgba(75, 156, 211, 0.4);
+        }
+        
+        body { 
+            font-family: 'Segoe UI', Roboto, sans-serif; 
+            margin: 0; padding: 20px; 
+            background-color: var(--nasa-dark);
+            background-image: url('https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=2000'); 
+            background-size: cover; background-position: center; background-attachment: fixed;
+            color: #eee; min-height: 100vh; display: flex; flex-direction: column;
+            overflow-x: auto; /* Allows scrolling if grid is wider than screen */
+        }
+
+        .container { 
+            max-width: 100%; 
+            margin: 0 auto; 
+            background: var(--glass); backdrop-filter: blur(10px);
+            padding: 20px; border-radius: 12px; 
+            border: 1px solid var(--border);
+            box-shadow: 0 0 20px rgba(0,0,0,0.8); 
+            flex: 1; margin-bottom: 20px;
+            width: fit-content; /* Adapts to content width */
+        }
+        
+        header { 
+            display: flex; justify-content: space-between; align-items: center; 
+            border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 20px; 
+        }
+        h1 { margin: 0; color: var(--nasa-blue); font-size: 1.5rem; letter-spacing: 1px; text-transform: uppercase;}
+
+        .settings-panel {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid var(--nasa-blue);
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        .setting-group label { font-size: 0.85rem; color: var(--nasa-blue); font-weight: bold; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+        .range-value { float: right; font-family: monospace; }
+
+        .controls { display: flex; justify-content: center; gap: 20px; margin-bottom: 20px; align-items: center; flex-wrap: wrap; }
+
+        .file-input-wrapper { position: relative; overflow: hidden; display: inline-block; }
+        .file-input-wrapper input[type=file] { font-size: 100px; position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer; }
+        .file-btn {
+            background: #333; border: 1px solid #555; color: white;
+            padding: 10px 20px; border-radius: 4px; cursor: pointer; display: inline-block; font-size: 0.9rem; 
+        }
+        .file-name { margin-left: 10px; color: var(--nasa-blue); font-size: 0.85rem; }
+
+        button { 
+            padding: 12px 25px; background: var(--nasa-blue); color: white; 
+            border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9rem; 
+            text-transform: uppercase; letter-spacing: 1px; 
+        }
+        button:hover { background: #3a8ac0; }
+        button.btn-sm { padding: 4px 8px; font-size: 0.7rem; }
+
+        /* --- ROBUST GRID LAYOUT --- */
+        .grid { display: grid; gap: 20px; width: 100%; }
+        
+        .grid-highres { 
+            display: grid; /* Explicit display grid */
+            grid-template-columns: repeat(3, 1fr); /* Default 3x2 */
+            gap: 20px;
+            width: fit-content;
+            min-width: 1000px; /* Force width to prevent collapse */
+        }
+        
+        .card { 
+            border: 1px solid var(--border); padding: 10px; border-radius: 8px; 
+            background: rgba(0,0,0,0.3); text-align: center; 
+            display: flex; flex-direction: column; align-items: center;
+            width: 380px; /* Fixed width */
+        }
+        .card h3 { margin: 0 0 10px 0; color: #fff; border-bottom: 1px solid #333; padding-bottom: 8px; font-size: 0.9rem; width: 100%;}
+
+        /* ZOOM WRAPPER */
+        .zoom-wrapper {
+            width: 100%;
+            height: 300px; 
+            position: relative;
+            overflow: hidden;
+            border: 1px solid #333;
+            background: #000;
+            cursor: grab;
+        }
+        .zoom-wrapper:active { cursor: grabbing; }
+        
+        canvas { 
+            width: 100%; height: 100%; 
+            transform-origin: 0 0; 
+            display: block;
+        }
+
+        .toolbar { margin-top: 10px; display: flex; justify-content: center; gap: 5px; width: 100%;}
+        .hidden { display: none !important; }
+        .loading { text-align: center; font-weight: bold; color: var(--nasa-blue); margin: 20px; }
+        .legend { font-size: 0.8em; font-weight: bold; margin-top: 5px; }
+        .green { color: #0f0; } .red { color: #f00; } .yellow { color: #ff0; }
+
+        footer { text-align: center; padding: 15px; font-size: 0.8em; color: #aaa; border-top: 1px solid #333; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>NASA NightLights | High Res Analysis</h1>
+    </header>
+
+    <div class="settings-panel">
+        <div class="setting-group">
+            <label>Sensitivity (T) <span id="valT" class="range-value">20</span></label>
+            <input type="range" id="sensT" min="0" max="100" value="20" oninput="updateVal('valT', this.value)">
+        </div>
+        <div class="setting-group">
+            <label>Brightness (L) <span id="valL" class="range-value">30</span></label>
+            <input type="range" id="minL" min="0" max="255" value="30" oninput="updateVal('valL', this.value)">
+        </div>
+        <!-- NEW: Grid Layout Selector -->
+        <div class="setting-group">
+            <label>Grid Layout</label>
+            <select id="gridLayout" onchange="updateGridLayout()">
+                <option value="3x2">3 Columns x 2 Rows</option>
+                <option value="2x3">2 Columns x 3 Rows</option>
+                <option value="1x6">1 Column x 6 Rows</option>
+            </select>
+        </div>
+    </div>
+
+    <div id="mainView">
+        <div class="controls">
+            <div style="display:flex; flex-direction:column; gap:5px; align-items:center;">
+                <label>Image A</label>
+                <div class="file-input-wrapper">
+                    <button class="file-btn">Select Image A</button>
+                    <input type="file" id="fileA" accept="image/*" onchange="updateFileName('fileA', 'nameA')">
+                </div>
+                <span id="nameA" class="file-name">No file</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:5px; align-items:center;">
+                <label>Image B</label>
+                <div class="file-input-wrapper">
+                    <button class="file-btn">Select Image B</button>
+                    <input type="file" id="fileB" accept="image/*" onchange="updateFileName('fileB', 'nameB')">
+                </div>
+                <span id="nameB" class="file-name">No file</span>
+            </div>
+            <button onclick="runMain()">Analyze</button>
+        </div>
+        
+        <div id="loadingMain" class="loading hidden">Processing...</div>
+        
+        <div class="grid grid-highres">
+            <div class="card"><h3>Image A</h3><div class="zoom-wrapper"><canvas id="c_a"></canvas></div><div class="toolbar"><button onclick="dl('c_a')">Save</button></div></div>
+            <div class="card"><h3>Image B</h3><div class="zoom-wrapper"><canvas id="c_b"></canvas></div><div class="toolbar"><button onclick="dl('c_b')">Save</button></div></div>
+            
+            <div class="card"><h3>Zones ON</h3><div class="zoom-wrapper"><canvas id="c_on"></canvas></div><p class="legend green">New Lights</p><div class="toolbar"><button onclick="dl('c_on')">Save</button></div></div>
+            <div class="card"><h3>Zones OFF</h3><div class="zoom-wrapper"><canvas id="c_off"></canvas></div><p class="legend red">Lost Lights</p><div class="toolbar"><button onclick="dl('c_off')">Save</button></div></div>
+            <div class="card"><h3>Zones Fixed</h3><div class="zoom-wrapper"><canvas id="c_fixed"></canvas></div><p class="legend yellow">Stable</p><div class="toolbar"><button onclick="dl('c_fixed')">Save</button></div></div>
+            
+            <div class="card" style="border-color: #fff;"><h3>Composite</h3><div class="zoom-wrapper"><canvas id="c_comp"></canvas></div><p class="legend" style="color:white;">Overlap</p><div class="toolbar"><button onclick="dl('c_comp')">Save</button></div></div>
+        </div>
+    </div>
+</div>
+
+<footer>
+    Code by GiamMa-based researchers SDR R&D IoT | 
+    <a href="https://x.com/giammaiot2" target="_blank">@GiammaIoT2</a>
+</footer>
+
+<script>
+    let bgMapImage = null;
+
+    const zoomState = {
+        scale: 1,
+        x: 0,
+        y: 0,
+        isDragging: false,
+        startX: 0,
+        startY: 0,
+        initialTx: 0,
+        initialTy: 0
+    };
+
+    const loadImageFromFile = (file) => {
+        return new Promise((resolve) => {
+            if (!file) { resolve(null); return; }
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => { resolve(img); URL.revokeObjectURL(url); };
+            img.onerror = () => resolve(null);
+            img.src = url;
+        });
+    };
+
+    (async function initAssets() {
+        // No background map needed
+    })();
+
+    const updateFileName = (id, spanId) => {
+        const input = document.getElementById(id);
+        const span = document.getElementById(spanId);
+        if (input.files && input.files[0]) span.textContent = input.files[0].name;
+        else span.textContent = "No file";
+    };
+    const updateVal = (id, val) => { document.getElementById(id).textContent = val; };
+
+    // NEW: Grid Layout Update Function
+    function updateGridLayout() {
+        const layout = document.getElementById('gridLayout').value;
+        const grid = document.querySelector('.grid-highres');
+        if(layout === '3x2') grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
+        if(layout === '2x3') grid.style.gridTemplateColumns = 'repeat(2, 1fr)';
+        if(layout === '1x6') grid.style.gridTemplateColumns = '1fr';
+    }
+
+    const dl = (id) => {
+        const c = document.getElementById(id);
+        if(!c) return;
+        const l = document.createElement('a');
+        l.download = `Analysis_${id}.png`;
+        l.href = c.toDataURL();
+        l.click();
+    };
+
+    const wrappers = document.querySelectorAll('.zoom-wrapper');
+
+    function updateTransform() {
+        wrappers.forEach(w => {
+            const canvas = w.querySelector('canvas');
+            canvas.style.transform = `translate(${zoomState.x}px, ${zoomState.y}px) scale(${zoomState.scale})`;
+        });
+    }
+
+    wrappers.forEach(wrapper => {
+        wrapper.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const rect = wrapper.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const oldScale = zoomState.scale;
+            const delta = e.deltaY > 0 ? -0.1 : 0.1;
+            let newScale = oldScale + delta;
+            
+            // INCREASED ZOOM LIMITS (Min 0.5, Max 20)
+            newScale = Math.min(Math.max(0.5, newScale), 20); 
+
+            zoomState.x = mouseX - (mouseX - zoomState.x) * (newScale / oldScale);
+            zoomState.y = mouseY - (mouseY - zoomState.y) * (newScale / oldScale);
+            zoomState.scale = newScale;
+
+            updateTransform();
+        });
+
+        wrapper.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            zoomState.isDragging = true;
+            zoomState.startX = e.clientX;
+            zoomState.startY = e.clientY;
+            zoomState.initialTx = zoomState.x;
+            zoomState.initialTy = zoomState.y;
+        });
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!zoomState.isDragging) return;
+        e.preventDefault();
+        const dx = e.clientX - zoomState.startX;
+        const dy = e.clientY - zoomState.startY;
+        zoomState.x = zoomState.initialTx + dx;
+        zoomState.y = zoomState.initialTy + dy;
+        updateTransform();
+    });
+
+    window.addEventListener('mouseup', () => {
+        zoomState.isDragging = false;
+    });
+
+    async function analyzePair(ctxA, ctxB, ctxOn, ctxOff, ctxFixed, ctxComp, img1, img2) {
+        if(!img1 || !img2) return;
+
+        const MAX_WIDTH = 4000;
+        let w = img1.width, h = img1.height;
+        if(w > MAX_WIDTH) { const s = MAX_WIDTH / w; w = MAX_WIDTH; h = img1.height * s; }
+
+        const contexts = [ctxA, ctxB, ctxOn, ctxOff, ctxFixed, ctxComp];
+        contexts.forEach(c => { c.canvas.width = w; c.canvas.height = h; c.clearRect(0, 0, w, h); });
+
+        ctxA.drawImage(img1, 0, 0, w, h);
+        ctxB.drawImage(img2, 0, 0, w, h);
+
+        const T = parseInt(document.getElementById('sensT').value);
+        const L = parseInt(document.getElementById('minL').value);
+
+        const t1 = document.createElement('canvas'); t1.width=w; t1.height=h;
+        const t2 = document.createElement('canvas'); t2.width=w; t2.height=h;
+        const x1 = t1.getContext('2d'), x2 = t2.getContext('2d');
+        x1.drawImage(img1, 0, 0, w, h); x2.drawImage(img2, 0, 0, w, h);
+
+        const d1 = x1.getImageData(0, 0, w, h).data;
+        const d2 = x2.getImageData(0, 0, w, h).data;
+        const rOn = ctxOn.createImageData(w, h), rOff = ctxOff.createImageData(w, h), rFixed = ctxFixed.createImageData(w, h), rComp = ctxComp.createImageData(w, h);
+
+        for(let i=0; i<d1.length; i+=4) {
+            const l1 = (d1[i]*0.299 + d1[i+1]*0.587 + d1[i+2]*0.114);
+            const l2 = (d2[i]*0.299 + d2[i+1]*0.587 + d2[i+2]*0.114);
+            const diff = l2 - l1;
+            const alpha = 255; 
+            
+            if (diff > T) { 
+                rOn.data[i]=0; rOn.data[i+1]=255; rOn.data[i+2]=0; rOn.data[i+3]=alpha;
+                rComp.data[i]=0; rComp.data[i+1]=255; rComp.data[i+2]=0; rComp.data[i+3]=alpha;
+            } else if (diff < -T) { 
+                rOff.data[i]=255; rOff.data[i+1]=0; rOff.data[i+2]=0; rOff.data[i+3]=alpha;
+                rComp.data[i]=255; rComp.data[i+1]=0; rComp.data[i+2]=0; rComp.data[i+3]=alpha;
+            } else if (l1 > L && l2 > L) { 
+                rFixed.data[i]=255; rFixed.data[i+1]=255; rFixed.data[i+2]=0; rFixed.data[i+3]=alpha;
+                rComp.data[i]=255; rComp.data[i+1]=255; rComp.data[i+2]=0; rComp.data[i+3]=alpha;
+            }
+        }
+
+        [ctxOn, ctxOff, ctxFixed, ctxComp].forEach((ctx, idx) => {
+            const data = [rOn, rOff, rFixed, rComp][idx];
+            ctx.fillStyle = "black"; ctx.fillRect(0,0,w,h);
+            const tempC = document.createElement('canvas'); tempC.width = w; tempC.height = h;
+            tempC.getContext('2d').putImageData(data, 0, 0);
+            ctx.drawImage(tempC, 0, 0);
+        });
+    }
+
+    async function runMain() {
+        const l = document.getElementById('loadingMain'); l.classList.remove('hidden');
+        setTimeout(async () => {
+            const fileA = document.getElementById('fileA').files[0];
+            const fileB = document.getElementById('fileB').files[0];
+            if(!fileA || !fileB) { alert("Select both files."); l.classList.add('hidden'); return; }
+            const img1 = await loadImageFromFile(fileA);
+            const img2 = await loadImageFromFile(fileB);
+            if(!img1 || !img2) { alert("Error loading."); l.classList.add('hidden'); return; }
+            
+            await analyzePair(
+                document.getElementById('c_a').getContext('2d'), 
+                document.getElementById('c_b').getContext('2d'), 
+                document.getElementById('c_on').getContext('2d'), 
+                document.getElementById('c_off').getContext('2d'), 
+                document.getElementById('c_fixed').getContext('2d'),
+                document.getElementById('c_comp').getContext('2d'),
+                img1, img2
+            );
+            // Apply grid layout preference immediately after loading
+            updateGridLayout(); 
+            
+            zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0; updateTransform();
+            l.classList.add('hidden');
+        }, 100);
+    }
+</script>
+</body>
+</html>
